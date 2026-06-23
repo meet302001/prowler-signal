@@ -1,0 +1,6 @@
+output/
+*.html
+*.ocsf.json
+.env
+__pycache__/
+*.pyc

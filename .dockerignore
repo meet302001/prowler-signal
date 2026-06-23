@@ -1,0 +1,7 @@
+output/
+*.html
+*.json
+.git
+.gitignore
+README.md
+__pycache__/
