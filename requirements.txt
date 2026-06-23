@@ -1,2 +1,2 @@
-boto3==1.34.131
-openai==1.40.0
+prowler
+openai
