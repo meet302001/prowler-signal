@@ -3,52 +3,54 @@
 Usage:
     python3 summarize.py <ocsf_json_path> <output_markdown_path>
 
-Reads Prowler's OCSF JSON output, keeps only failed CRITICAL findings,
-and asks OpenAI to produce a prioritized, human-readable summary.
+Streams the (potentially very large) OCSF JSON array with ijson so it never loads
+the whole file into memory, keeps only failed CRITICAL findings, and asks OpenAI
+to produce a prioritized, human-readable summary.
 """
 import json
 import sys
 
+import ijson
 from openai import OpenAI
+
+# Cap how many findings we send to the model to keep the prompt bounded.
+MAX_FINDINGS = 80
 
 
 def load_criticals(findings_path: str) -> list[dict]:
-    with open(findings_path) as f:
-        data = json.load(f)
+    criticals: list[dict] = []
+    with open(findings_path, "rb") as f:
+        for obj in ijson.items(f, "item"):
+            severity = str(obj.get("severity", "")).lower()
+            status = str(obj.get("status_code", obj.get("status", ""))).lower()
+            if severity != "critical":
+                continue
+            if status not in ("fail", "failed", ""):
+                continue
 
-    return [
-        x
-        for x in data
-        if str(x.get("severity", "")).lower() == "critical"
-        and str(x.get("status_code", x.get("status", ""))).lower()
-        in ("fail", "failed", "")
-    ]
-
-
-def slim_findings(criticals: list[dict]) -> list[dict]:
-    """Keep only the fields that matter so the prompt stays small."""
-    slim = []
-    for c in criticals:
-        resources = c.get("resources") or []
-        resource_uid = resources[0].get("uid") if resources else c.get("resource_uid")
-        slim.append(
-            {
-                "title": (c.get("finding_info") or {}).get("title") or c.get("check_title"),
-                "resource": resource_uid,
-                "region": (c.get("cloud") or {}).get("region") or c.get("region"),
-                "risk": c.get("risk_details") or c.get("description"),
-            }
-        )
-    return slim
+            resources = obj.get("resources") or []
+            resource_uid = resources[0].get("uid") if resources else obj.get("resource_uid")
+            criticals.append(
+                {
+                    "title": (obj.get("finding_info") or {}).get("title") or obj.get("check_title"),
+                    "resource": resource_uid,
+                    "region": (obj.get("cloud") or {}).get("region") or obj.get("region"),
+                    "risk": obj.get("risk_details") or obj.get("description"),
+                }
+            )
+    return criticals
 
 
 def main(findings_path: str, out_path: str) -> None:
     criticals = load_criticals(findings_path)
+    total = len(criticals)
 
-    if not criticals:
+    if total == 0:
         with open(out_path, "w") as f:
             f.write("# Prowler Critical Findings\n\nNo critical findings detected.\n")
         return
+
+    sample = criticals[:MAX_FINDINGS]
 
     client = OpenAI()  # reads OPENAI_API_KEY from environment
     resp = client.chat.completions.create(
@@ -62,15 +64,14 @@ def main(findings_path: str, out_path: str) -> None:
                     "give prioritized remediation steps."
                 ),
             },
-            {
-                "role": "user",
-                "content": json.dumps(slim_findings(criticals), default=str),
-            },
+            {"role": "user", "content": json.dumps(sample, default=str)},
         ],
     )
 
     with open(out_path, "w") as f:
-        f.write(f"# Prowler Critical Findings ({len(criticals)})\n\n")
+        f.write(f"# Prowler Critical Findings ({total})\n\n")
+        if total > MAX_FINDINGS:
+            f.write(f"_Showing AI analysis of the first {MAX_FINDINGS} of {total} critical findings._\n\n")
         f.write(resp.choices[0].message.content)
 
 
