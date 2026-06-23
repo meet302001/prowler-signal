@@ -49,8 +49,17 @@ EC2 (monitoring server, has instance role)
 git clone https://github.com/<you>/prowler-cspm.git
 cd prowler-cspm
 docker build -t prowler-cspm .
-docker run --rm prowler-cspm        # one-off test run
+
+# One-off test run. Resource limits protect co-located workloads (e.g. Prometheus)
+# from being starved/OOM-killed during the scan.
+docker run --rm \
+  --memory=1g --memory-swap=2g \
+  --cpus=1.0 \
+  prowler-cspm
 ```
+
+> The scan is scoped to `us-east-2` (see `run_prowler.sh`) to keep memory and AWS
+> API/network load low when running alongside other services.
 
 ## Schedule daily at 6 AM EST
 
@@ -60,8 +69,8 @@ instance timezone once, then use a plain cron entry:
 ```bash
 sudo timedatectl set-timezone America/New_York
 crontab -e
-# Run every day at 06:00 local time
-0 6 * * * docker run --rm prowler-cspm >> /var/log/prowler.log 2>&1
+# Run every day at 06:00 local time, with resource caps so the scan can't starve Prometheus
+0 6 * * * docker run --rm --memory=1g --memory-swap=2g --cpus=1.0 prowler-cspm >> /var/log/prowler.log 2>&1
 ```
 
 ## Creating the private GitHub repo (UI)
