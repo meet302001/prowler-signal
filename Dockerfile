@@ -10,6 +10,7 @@ COPY run_prowler.sh summarize.py entrypoint.sh ./
 RUN chmod +x entrypoint.sh run_prowler.sh
 
 ENV BUCKET=prowler-reports-traderverse \
-    AWS_REGION=us-east-1
+    AWS_REGION=us-east-2 \
+    AWS_DEFAULT_REGION=us-east-2
 
 ENTRYPOINT ["./entrypoint.sh"]
